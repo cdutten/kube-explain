@@ -27,6 +27,17 @@ make check FILE=path/to/app.yaml    # check your own manifests
 make test                           # run the policy test suite
 ```
 
+### Trying it in a real cluster (optional)
+
+Needs Docker. Creates a 4-node [kind](https://kind.sigs.k8s.io) cluster (3 workers
+labelled as zones), installs Kyverno 1.19.2 and applies everything here:
+
+```bash
+make cluster-up     # ~2 min; installs kind/kubectl/helm into ./bin first
+make e2e            # 11 live checks: Deny, live replica lookup, exceptions, Pending demo
+make cluster-down
+```
+
 ## Rules
 
 | Policy | Area | Action | Catches |
@@ -56,20 +67,25 @@ exception:
    `exceptions/<namespace>-<name>.yaml`.
 2. Fill in the `kube-explain/*` annotations: owner, reason, ticket, and an
    **expiry date**.
-3. Scope `matchConditions` to exactly your PDB (namespace + name).
+3. Keep `metadata.namespace: policy-exceptions` and scope `matchConditions` to
+   exactly your PDB (namespace + name).
 4. Open a PR. Approval of the PR is the approval of the exception.
 
-In a cluster, Kyverno must run with PolicyExceptions enabled
-(`--enablePolicyException=true`, optionally `--exceptionNamespace`).
+In a cluster, Kyverno must run with PolicyExceptions enabled **and restricted to
+the central namespace** (Helm: `features.policyExceptions.enabled=true`,
+`features.policyExceptions.namespace=policy-exceptions`; `scripts/cluster.sh`
+does this). Verified: an exception created in a team's own namespace is ignored,
+so teams cannot approve their own exceptions. Never set the namespace to `*`.
 
 ## Layout
 
 ```
 policies/<area>/*.yaml   ValidatingPolicies
 tests/<policy>/          kyverno-test.yaml + good/bad resources (+ mocked context)
-exceptions/              approved PolicyExceptions
+exceptions/              approved PolicyExceptions (deployed to the policy-exceptions namespace)
+cluster/                 kind config for the optional real-cluster test
 examples/                bad and good manifests for the demo
-scripts/                 CLI install + check wrapper
+scripts/                 CLI install, check wrapper, cluster + e2e scripts
 docs/limitations.md      what Kyverno can't do (yet) → custom-tool backlog
 ```
 

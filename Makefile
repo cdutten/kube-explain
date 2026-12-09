@@ -14,3 +14,17 @@ check: install ## Explain problems in a manifest: make check FILE=path.yaml
 
 demo: install ## Run the checks against a deliberately bad example
 	@scripts/check.sh examples/bad-deployment.yaml || true
+
+.PHONY: cluster-tools cluster-up cluster-down e2e
+
+cluster-tools: ## Install kind, kubectl, helm into ./bin (Docker must already be installed)
+	@scripts/install-cluster-tools.sh
+
+cluster-up: cluster-tools ## Create the kind cluster, install Kyverno, apply policies
+	@scripts/cluster.sh up
+
+cluster-down: ## Delete the kind cluster
+	@scripts/cluster.sh down
+
+e2e: ## Run end-to-end checks against the live cluster
+	@scripts/e2e.sh

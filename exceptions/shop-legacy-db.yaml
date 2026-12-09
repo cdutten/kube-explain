@@ -4,7 +4,7 @@ apiVersion: policies.kyverno.io/v1
 kind: PolicyException
 metadata:
   name: shop-legacy-db
-  namespace: shop
+  namespace: policy-exceptions
   annotations:
     kube-explain/owner: team-shop
     kube-explain/reason: Single-instance legacy DB, eviction causes data-loss risk

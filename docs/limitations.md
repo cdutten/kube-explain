@@ -1,5 +1,39 @@
 # Where Kyverno falls short
 
+## Verified in a real cluster (kind, Kyverno 1.19.2)
+
+`make e2e` checks these against a live cluster:
+
+- `Deny` works at admission and the WHAT/WHY/FIX message is shown to the
+  developer in the `kubectl apply` error.
+- `resource.List` works for real at admission (the admission controller can list
+  Deployments/StatefulSets without extra RBAC), so the PDB-vs-replicas rule is
+  enforced against actual cluster state, not only mocked data.
+- Audit rules never block: Deployments with missing requests/probes are
+  admitted, and the findings appear in `PolicyReport`s. Auto-generated rules
+  cover Deployments, and Pod-level reports appear for the Pods they create.
+- PolicyExceptions: with exceptions restricted to `policy-exceptions`, an
+  exception created in a team namespace is **ignored** (Kyverno only warns
+  "resource namespace must match the defined namespace"). One in the central
+  namespace works, and only for the PDB named in `matchConditions`.
+- `DoNotSchedule` really strands Pods: with `zone-c` tainted, 1 of 3 replicas
+  stays `Pending` ("2 node(s) didn't match pod topology spread constraints"),
+  while `ScheduleAnyway` runs all 3.
+
+Surprises found while doing it:
+
+- **Requests default to limits.** A container with `limits.cpu` but no
+  `requests.cpu` gets `requests.cpu = limits.cpu` when the Pod is admitted. The
+  `Deployment` fails `require-requests`, but its Pods pass it, and they reserve
+  the whole limit when scheduling. `require-requests` should explain this
+  (candidate wording change).
+- Policy reports lag by tens of seconds; counting them immediately after an
+  apply gives partial results.
+- `kubectl wait` on a ValidatingPolicy must use
+  `.status.conditionStatus.ready`, not `.status.ready`.
+- The Kyverno chart marks `kyverno.io/v1 PolicyException` as deprecated, so we
+  use `policies.kyverno.io/v1` for everything.
+
 Notes collected while building the first sketch. Each item is a candidate
 requirement for a custom tool (or a reason to stay with Kyverno).
 
