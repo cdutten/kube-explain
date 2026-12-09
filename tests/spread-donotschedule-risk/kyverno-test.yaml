@@ -1,0 +1,23 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: spread-donotschedule-risk
+policies:
+- ../../policies/topology-spread/spread-donotschedule-risk.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: spread-donotschedule-risk
+  kind: Deployment
+  resources:
+  - good
+  - good-custom-key
+  result: pass
+- isValidatingPolicy: true
+  policy: spread-donotschedule-risk
+  kind: Deployment
+  resources:
+  - bad-zone
+  - bad-hostname
+  result: fail

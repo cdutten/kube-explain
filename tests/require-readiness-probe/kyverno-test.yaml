@@ -1,0 +1,21 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-readiness-probe
+policies:
+- ../../policies/availability/require-readiness-probe.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: require-readiness-probe
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: require-readiness-probe
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

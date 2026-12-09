@@ -1,0 +1,29 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: spread-donotschedule-risk
+  annotations:
+    policies.kyverno.io/title: Hard topology spread can leave Pods Pending
+    policies.kyverno.io/category: Topology Spread
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.?topologySpreadConstraints.orValue([]).all(c,
+          c.whenUnsatisfiable != 'DoNotSchedule' ||
+          !(c.topologyKey in ['topology.kubernetes.io/zone', 'kubernetes.io/hostname']))
+      message: |-
+        WHAT: a topologySpreadConstraint uses whenUnsatisfiable: DoNotSchedule on a zone or hostname key.
+        WHY:  this is a HARD rule. If one zone has no free capacity, a node pool is missing from a zone, or you have more replicas than nodes (hostname key), the extra Pods stay Pending forever instead of going somewhere else. By default, nodes excluded by nodeAffinity/nodeSelector do not count as domains (nodeAffinityPolicy: Honor), which is easy to miss.
+        FIX:  use whenUnsatisfiable: ScheduleAnyway (best effort), unless you really prefer Pending Pods over an uneven spread. If you keep DoNotSchedule, check that every zone has capacity for your node selector, and consider minDomains.
+        DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/

@@ -1,0 +1,22 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-requests
+policies:
+- ../../policies/resources/require-requests.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: require-requests
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: require-requests
+  kind: Deployment
+  resources:
+  - bad-none
+  - bad-only-cpu
+  result: fail

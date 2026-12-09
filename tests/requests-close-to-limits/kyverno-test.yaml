@@ -1,0 +1,23 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: requests-close-to-limits
+policies:
+- ../../policies/resources/requests-close-to-limits.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: requests-close-to-limits
+  kind: Deployment
+  resources:
+  - good
+  - good-no-limits
+  result: pass
+- isValidatingPolicy: true
+  policy: requests-close-to-limits
+  kind: Deployment
+  resources:
+  - bad-memory
+  - bad-cpu
+  result: fail

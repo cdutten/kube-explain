@@ -1,0 +1,21 @@
+# Approved exception: the legacy DB cannot be safely evicted until it is
+# migrated to a replicated setup. Review/renew before the expiry date.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: shop-legacy-db
+  namespace: shop
+  annotations:
+    kube-explain/owner: team-shop
+    kube-explain/reason: Single-instance legacy DB, eviction causes data-loss risk
+    kube-explain/ticket: PLAT-123
+    kube-explain/expires: "2027-03-31"
+spec:
+  policyRefs:
+    - name: pdb-no-unkillable-pods
+      kind: ValidatingPolicy
+  matchConditions:
+    - name: shop-legacy-db-pdb
+      expression: >-
+        object.kind == 'PodDisruptionBudget' &&
+        object.metadata.namespace == 'shop' && object.metadata.name == 'legacy-db'

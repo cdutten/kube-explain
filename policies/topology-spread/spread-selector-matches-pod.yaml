@@ -1,0 +1,33 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: spread-selector-matches-pod
+  annotations:
+    policies.kyverno.io/title: Topology spread selector must match the Pod's own labels
+    policies.kyverno.io/category: Topology Spread
+    policies.kyverno.io/severity: high
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: podLabels
+      expression: >-
+        object.metadata.?labels.orValue({})
+  validations:
+    - expression: >-
+        object.spec.?topologySpreadConstraints.orValue([]).all(c,
+          c.?labelSelector.?matchLabels.orValue({}).all(k,
+            k in variables.podLabels && variables.podLabels[k] == c.labelSelector.matchLabels[k]))
+      message: |-
+        WHAT: a topologySpreadConstraint labelSelector does not match this Pod's own labels.
+        WHY:  the scheduler only counts Pods that match the selector, so this constraint counts nothing and your replicas are NOT spread. They can all land in one zone or node.
+        FIX:  make topologySpreadConstraints[].labelSelector.matchLabels a subset of the Pod template labels (usually the same as the Deployment's spec.selector).
+        DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/

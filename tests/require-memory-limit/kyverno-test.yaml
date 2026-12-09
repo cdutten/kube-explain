@@ -1,0 +1,21 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-memory-limit
+policies:
+- ../../policies/resources/require-memory-limit.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: require-memory-limit
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: require-memory-limit
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

@@ -1,0 +1,54 @@
+# maxUnavailable: 1 -> always allowed
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: good-max-unavailable, namespace: shop}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: web}}
+---
+# minAvailable below replicas (web has 3) -> allowed
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: good-min-available, namespace: shop}
+spec:
+  minAvailable: 2
+  selector: {matchLabels: {app: web}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: bad-max-unavailable-zero, namespace: shop}
+spec:
+  maxUnavailable: 0
+  selector: {matchLabels: {app: web}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: bad-min-available-100, namespace: shop}
+spec:
+  minAvailable: "100%"
+  selector: {matchLabels: {app: web}}
+---
+# web has 3 replicas -> minAvailable 3 blocks every eviction
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: bad-min-available-eq-replicas, namespace: shop}
+spec:
+  minAvailable: 3
+  selector: {matchLabels: {app: web}}
+---
+# db is a StatefulSet with 1 replica -> minAvailable 1 blocks evictions,
+# but it has an approved exception (exceptions/shop-legacy-db.yaml)
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: legacy-db, namespace: shop}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: db}}
+---
+# same shape as legacy-db, but no exception -> blocked
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: bad-db-no-exception, namespace: shop}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: db}}

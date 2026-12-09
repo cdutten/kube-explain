@@ -1,0 +1,27 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: cpu-limit-throttling
+  annotations:
+    policies.kyverno.io/title: CPU limits cause throttling
+    policies.kyverno.io/category: Resources
+    policies.kyverno.io/severity: low
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, !('cpu' in c.?resources.?limits.orValue({})))
+      message: |-
+        WHAT: a container sets resources.limits.cpu (informational).
+        WHY:  a CPU limit does NOT affect scheduling. At runtime the kernel throttles the container once it uses its quota in each 100ms period. This shows up as random latency spikes and slow startups, not as errors or restarts, so it is hard to diagnose. Unlike memory, CPU is compressible, and going over the request is usually harmless when the node has spare CPU.
+        FIX:  prefer setting only requests.cpu. Keep a CPU limit only when you need strict isolation or the Guaranteed QoS class (requests == limits for both CPU and memory).
+        DOCS: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/

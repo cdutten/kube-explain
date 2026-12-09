@@ -1,0 +1,27 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-memory-limit
+  annotations:
+    policies.kyverno.io/title: Containers should set a memory limit
+    policies.kyverno.io/category: Resources
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, 'memory' in c.?resources.?limits.orValue({}))
+      message: |-
+        WHAT: a container has no resources.limits.memory.
+        WHY:  without a memory limit, a leak in this container can use all the memory on the node and get OTHER Pods evicted. With a limit, only this container is OOMKilled (exit code 137) and restarted, which also makes the leak visible.
+        FIX:  set limits.memory, commonly equal to requests.memory (predictable, and with CPU also set equal it gives the Guaranteed QoS class) or a bit above it.
+        DOCS: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/

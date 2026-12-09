@@ -1,0 +1,24 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: single-replica
+  annotations:
+    policies.kyverno.io/title: Deployments should run at least 2 replicas
+    policies.kyverno.io/category: Availability
+    policies.kyverno.io/severity: low
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['apps']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - expression: >-
+        object.spec.?replicas.orValue(1) >= 2
+      message: |-
+        WHAT: this Deployment runs a single replica.
+        WHY:  every node drain, cluster upgrade, autoscaler scale-down or node failure takes the app fully down until the Pod is rescheduled and ready again.
+        FIX:  set `replicas: 2` or more (or an HPA with minReplicas >= 2), plus a topology spread or anti-affinity so the replicas don't share a node.
+        DOCS: https://kubernetes.io/docs/tasks/run-application/configure-pdb/

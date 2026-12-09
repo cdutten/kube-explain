@@ -1,0 +1,28 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: liveness-not-equal-readiness
+  annotations:
+    policies.kyverno.io/title: Liveness and readiness probes should differ
+    policies.kyverno.io/category: Availability
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          !has(c.livenessProbe) || !has(c.readinessProbe) || c.livenessProbe != c.readinessProbe)
+      message: |-
+        WHAT: a container uses an identical livenessProbe and readinessProbe.
+        WHY:  readiness failing means 'stop sending me traffic'. Liveness failing means 'kill and restart me'. If they are the same check, a Pod that is only temporarily overloaded gets restarted instead of shedding traffic. Under load this cascades into restart loops across all replicas.
+        FIX:  make liveness a cheap 'is the process stuck?' check (e.g. /healthz) with a higher failureThreshold, and keep dependency checks in readiness only.
+        DOCS: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/

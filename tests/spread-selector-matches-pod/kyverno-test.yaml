@@ -1,0 +1,24 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: spread-selector-matches-pod
+policies:
+  - ../../policies/topology-spread/spread-selector-matches-pod.yaml
+resources:
+  - resources.yaml
+results:
+  - isValidatingPolicy: true
+    policy: spread-selector-matches-pod
+    kind: Deployment
+    resources: [good]
+    result: pass
+  - isValidatingPolicy: true
+    policy: spread-selector-matches-pod
+    kind: Deployment
+    resources: [bad-typo]
+    result: fail
+  - isValidatingPolicy: true
+    policy: spread-selector-matches-pod
+    kind: Pod
+    resources: [bad-pod]
+    result: fail

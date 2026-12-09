@@ -1,0 +1,25 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: spread-matchlabelkeys-hash
+  annotations:
+    policies.kyverno.io/title: Deployments using topology spread should set matchLabelKeys pod-template-hash
+    policies.kyverno.io/category: Topology Spread
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['apps']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  validations:
+    - expression: >-
+        object.spec.template.spec.?topologySpreadConstraints.orValue([]).all(c,
+          'pod-template-hash' in c.?matchLabelKeys.orValue([]))
+      message: |-
+        WHAT: a topologySpreadConstraint on this Deployment does not set matchLabelKeys: [pod-template-hash].
+        WHY:  during a rollout, Pods from the old and the new ReplicaSet are counted together. The scheduler balances the mix, so the new version can end up packed into one zone. Once the old Pods are gone, the spread is skewed until the next reschedule.
+        FIX:  add `matchLabelKeys: [pod-template-hash]` to each constraint so only Pods from the same rollout revision are counted.
+        DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/

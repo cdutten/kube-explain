@@ -1,0 +1,21 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: cpu-limit-throttling
+policies:
+- ../../policies/resources/cpu-limit-throttling.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: cpu-limit-throttling
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: cpu-limit-throttling
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

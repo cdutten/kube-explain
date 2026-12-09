@@ -1,0 +1,49 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pdb-no-unkillable-pods
+  annotations:
+    policies.kyverno.io/title: PodDisruptionBudgets must allow at least one eviction
+    policies.kyverno.io/category: Availability
+    policies.kyverno.io/severity: high
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['policy']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [poddisruptionbudgets]
+  variables:
+    - name: workloads
+      expression: >-
+        resource.List('apps/v1', 'deployments', object.metadata.?namespace.orValue('default')).items +
+        resource.List('apps/v1', 'statefulsets', object.metadata.?namespace.orValue('default')).items
+    - name: pdbLabels
+      expression: >-
+        object.spec.?selector.?matchLabels.orValue({})
+    - name: selected
+      expression: >-
+        variables.workloads.filter(w, variables.pdbLabels.all(k,
+          k in w.spec.template.metadata.?labels.orValue({}) &&
+          w.spec.template.metadata.labels[k] == variables.pdbLabels[k]))
+    - name: totalReplicas
+      expression: >-
+        variables.selected.map(w, w.spec.?replicas.orValue(1)).sum()
+  validations:
+    - expression: >-
+        !(has(object.spec.maxUnavailable) && string(object.spec.maxUnavailable) in ['0', '0%']) &&
+        !(has(object.spec.minAvailable) && string(object.spec.minAvailable) == '100%')
+      message: |-
+        WHAT: this PodDisruptionBudget allows zero voluntary evictions (maxUnavailable: 0 or minAvailable: 100%).
+        WHY:  node drains, cluster upgrades and autoscaler scale-down respect PDBs. With zero allowed disruptions they block forever, and platform maintenance stalls for the WHOLE cluster, not just your app.
+        FIX:  use maxUnavailable: 1 (or a percentage such as 25%) and run enough replicas to stay healthy while one moves. If this workload truly cannot be disrupted, open a PR adding a PolicyException in exceptions/ (see README, 'Requesting an exception').
+        DOCS: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+    - expression: >-
+        !has(object.spec.minAvailable) || type(object.spec.minAvailable) == string ||
+        size(variables.selected) == 0 || int(object.spec.minAvailable) < variables.totalReplicas
+      message: |-
+        WHAT: minAvailable is greater than or equal to the replica count of the workload(s) this PDB selects.
+        WHY:  if minAvailable >= replicas, no Pod may ever be evicted. Node drains and cluster upgrades block on it, exactly like maxUnavailable: 0. This often happens when someone scales a Deployment down and forgets the PDB.
+        FIX:  set minAvailable below the replica count, or better, use maxUnavailable: 1, which stays correct when replicas change. If this workload truly cannot be disrupted, open a PR adding a PolicyException in exceptions/ (see README, 'Requesting an exception').
+        DOCS: https://kubernetes.io/docs/tasks/run-application/configure-pdb/

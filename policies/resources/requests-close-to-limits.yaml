@@ -1,0 +1,30 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: requests-close-to-limits
+  annotations:
+    policies.kyverno.io/title: Requests far below limits overcommit the node
+    policies.kyverno.io/category: Resources
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, ['cpu', 'memory'].all(r,
+          !(r in c.?resources.?requests.orValue({})) || !(r in c.?resources.?limits.orValue({})) ||
+          quantity(string(c.resources.requests[r])).asApproximateFloat() * 4.0 >=
+            quantity(string(c.resources.limits[r])).asApproximateFloat()))
+      message: |-
+        WHAT: a container's request is less than 25% of its limit (cpu or memory).
+        WHY:  the scheduler places Pods using REQUESTS only. Limits are never checked when choosing a node. A Pod requesting 256Mi with a 2Gi limit counts as 256Mi, so a node can hold many of them, and when several actually use their limit at once the node runs out of memory. Pods then get OOMKilled or evicted (Burstable QoS) even though each one stayed within its own limit.
+        FIX:  raise requests closer to real usage, or lower the limit. For memory, requests == limits is the safest choice.
+        DOCS: https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/

@@ -1,0 +1,22 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: spread-matchlabelkeys-hash
+policies:
+- ../../policies/topology-spread/spread-matchlabelkeys-hash.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: spread-matchlabelkeys-hash
+  kind: Deployment
+  resources:
+  - good
+  - good-no-spread
+  result: pass
+- isValidatingPolicy: true
+  policy: spread-matchlabelkeys-hash
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

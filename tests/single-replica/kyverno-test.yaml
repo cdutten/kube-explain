@@ -1,0 +1,21 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: single-replica
+policies:
+- ../../policies/availability/single-replica.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: single-replica
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: single-replica
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

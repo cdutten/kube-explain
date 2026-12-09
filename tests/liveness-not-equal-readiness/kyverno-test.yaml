@@ -1,0 +1,21 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: liveness-not-equal-readiness
+policies:
+- ../../policies/availability/liveness-not-equal-readiness.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  policy: liveness-not-equal-readiness
+  kind: Deployment
+  resources:
+  - good
+  result: pass
+- isValidatingPolicy: true
+  policy: liveness-not-equal-readiness
+  kind: Deployment
+  resources:
+  - bad
+  result: fail

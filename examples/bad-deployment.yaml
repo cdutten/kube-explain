@@ -1,0 +1,59 @@
+# A realistic "it works on my machine" Deployment. Every comment marks a trap.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: checkout}
+  template:
+    metadata:
+      labels: {app: checkout}
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule        # hard rule -> Pending risk
+          labelSelector:
+            matchLabels: {app: check-out}         # typo -> counts nothing
+                                                  # no matchLabelKeys -> skew on rollout
+      containers:
+        - name: checkout
+          image: nginx:1.27
+          resources:
+            requests: {memory: 128Mi}             # no cpu request
+            limits: {cpu: "2", memory: 2Gi}       # cpu limit throttles; 128Mi vs 2Gi overcommits
+          livenessProbe:                          # same check as readiness -> restart loops
+            httpGet: {path: /ready, port: 8080}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: shop
+spec:
+  replicas: 1                                     # single replica
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.37
+          command: [sleep, infinity]              # no requests, no limits, no probes
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  minAvailable: 3                                 # == replicas -> nothing can ever be evicted
+  selector:
+    matchLabels: {app: checkout}

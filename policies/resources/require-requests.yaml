@@ -1,0 +1,28 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-requests
+  annotations:
+    policies.kyverno.io/title: Containers must set CPU and memory requests
+    policies.kyverno.io/category: Resources
+    policies.kyverno.io/severity: high
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          'cpu' in c.?resources.?requests.orValue({}) && 'memory' in c.?resources.?requests.orValue({}))
+      message: |-
+        WHAT: a container is missing resources.requests.cpu and/or resources.requests.memory.
+        WHY:  REQUESTS (not limits) decide which node a Pod is scheduled on: the scheduler reserves exactly the requested amount. Without requests, the Pod can be put on an already full node, and if nothing is set at all it gets the BestEffort QoS class, so it is the first to be evicted when the node runs short of memory.
+        FIX:  set requests to what the app needs under normal load, e.g. `resources: {requests: {cpu: 100m, memory: 256Mi}}`. Tools like Goldilocks or KRR can suggest values from real usage.
+        DOCS: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/

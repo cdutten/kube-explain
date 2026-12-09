@@ -1,0 +1,27 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-readiness-probe
+  annotations:
+    policies.kyverno.io/title: Containers should have a readiness probe
+    policies.kyverno.io/category: Availability
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, has(c.readinessProbe))
+      message: |-
+        WHAT: a container has no readinessProbe.
+        WHY:  without one, the Pod is marked Ready as soon as the process starts, so the Service sends traffic before the app can handle it (errors during every rollout and scale-up). A rollout also cannot detect a new version that never becomes healthy.
+        FIX:  add a readinessProbe that checks the app can serve, e.g. `readinessProbe: {httpGet: {path: /ready, port: 8080}, periodSeconds: 5}`.
+        DOCS: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
