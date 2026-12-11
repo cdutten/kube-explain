@@ -1,0 +1,93 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: spread-feasible-for-cluster
+  annotations:
+    policies.kyverno.io/title: Hard topology spread must be satisfiable on this cluster
+    policies.kyverno.io/category: Cluster Shape
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Predicts Pending Pods from the cluster's actual nodes. With DoNotSchedule, a
+      domain (zone/node) that has nodes but none usable for this Pod still counts as
+      a domain with zero Pods, so every other domain can hold at most maxSkew Pods.
+      Simplifications: only nodeSelector (not nodeAffinity) is considered, other
+      Pods' resource usage is ignored, and nodeAffinityPolicy/nodeTaintsPolicy are
+      assumed to be the defaults (Honor / Ignore).
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets]
+  variables:
+    - name: replicas
+      expression: object.spec.?replicas.orValue(1)
+    - name: pod
+      expression: object.spec.template.spec
+    - name: nodes
+      expression: >-
+        dyn(resource.List('v1', 'nodes', '').items).filter(n,
+          !('kube-explain/placeholder' in n.metadata.?labels.orValue({})))
+    - name: cpu
+      expression: >-
+        variables.pod.containers.map(c, quantity(
+          c.?resources.?requests.?cpu.orValue(c.?resources.?limits.?cpu.orValue('0'))
+        ).asApproximateFloat()).sum()
+    - name: mem
+      expression: >-
+        variables.pod.containers.map(c, quantity(
+          c.?resources.?requests.?memory.orValue(c.?resources.?limits.?memory.orValue('0'))
+        ).asApproximateFloat()).sum()
+    - name: selected
+      expression: >-
+        variables.nodes.filter(n, variables.pod.?nodeSelector.orValue({}).all(k,
+          k in n.metadata.?labels.orValue({}) && n.metadata.labels[k] == variables.pod.nodeSelector[k]))
+    - name: usable
+      expression: >-
+        variables.selected.filter(n,
+          n.spec.?taints.orValue([]).all(t,
+            !(t.effect in ['NoSchedule', 'NoExecute']) ||
+            variables.pod.?tolerations.orValue([]).exists(tol,
+              (tol.?key.orValue('') == '' || tol.?key.orValue('') == t.key) &&
+              (tol.?operator.orValue('Equal') == 'Exists' || tol.?value.orValue('') == t.?value.orValue('')) &&
+              (tol.?effect.orValue('') == '' || tol.?effect.orValue('') == t.effect))) &&
+          quantity(n.status.allocatable.cpu).asApproximateFloat() >= variables.cpu &&
+          quantity(n.status.allocatable.memory).asApproximateFloat() >= variables.mem)
+    - name: spread
+      expression: >-
+        variables.pod.?topologySpreadConstraints.orValue([]).filter(c, c.whenUnsatisfiable == 'DoNotSchedule').map(c, {
+          'key': dyn(c.topologyKey),
+          'counted': dyn(variables.selected.filter(n, c.topologyKey in n.metadata.?labels.orValue({}))
+                       .map(n, n.metadata.labels[c.topologyKey]).distinct()),
+          'usable': dyn(variables.usable.filter(n, c.topologyKey in n.metadata.?labels.orValue({}))
+                       .map(n, n.metadata.labels[c.topologyKey]).distinct()),
+          'skew': dyn(int(c.maxSkew)),
+          'minDomains': dyn(int(c.?minDomains.orValue(0)))
+        })
+    - name: verdict
+      expression: >-
+        variables.spread.map(s, {
+          'key': dyn(s.key),
+          'counted': dyn(s.counted),
+          'usable': dyn(s.usable),
+          'unusable': dyn(s.counted.filter(d, !(d in s.usable))),
+          'cap': dyn((size(s.counted) > 0 && size(s.usable) == size(s.counted) && size(s.counted) >= s.minDomains)
+                   ? -1 : size(s.usable) * s.skew),
+          'minDomains': dyn(s.minDomains)
+        })
+  validations:
+    - expression: >-
+        size(variables.nodes) == 0 ||
+        variables.verdict.all(v, size(v.counted) > 0 && (v.cap < 0 || variables.replicas <= v.cap))
+      messageExpression: >-
+        variables.verdict.filter(v, !(size(v.counted) > 0 && (v.cap < 0 || variables.replicas <= v.cap))).map(v,
+          size(v.counted) == 0
+            ? 'WHAT: no node matches this Pod and has the label ' + v.key + ' | WHY: with DoNotSchedule on ' + v.key + ', all ' + string(variables.replicas) + ' replicas stay Pending forever | FIX: label the nodes, fix the nodeSelector, or use ScheduleAnyway'
+            : 'WHAT: ' + string(variables.replicas) + ' replicas with DoNotSchedule on ' + v.key + ' can only place ' + string(v.cap) + ' of them on this cluster | WHY: ' +
+              (size(v.unusable) > 0 ? 'domain(s) ' + v.unusable.join(', ') + ' have nodes the scheduler counts, but none can run this Pod (taint without toleration, nodeSelector, or too little allocatable CPU/memory), so they count as 0 Pods and cap every other domain at maxSkew' : '') +
+              (size(v.counted) < v.minDomains ? (size(v.unusable) > 0 ? '; also, only ' : 'only ') + string(size(v.counted)) + ' domain(s) exist but minDomains is ' + string(v.minDomains) + ', so the scheduler treats the global minimum as 0 and each domain holds at most maxSkew Pods' : '') +
+              ' | FIX: ' + (size(v.unusable) > 0 ? 'add tolerations or capacity in ' + v.unusable.join(', ') + ', ' : '') + (size(v.counted) < v.minDomains ? 'add nodes in more domains or lower minDomains, ' : '') + 'use ScheduleAnyway' + (v.cap > 0 ? ', or lower replicas to ' + string(v.cap) : '') +
+              ' | DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/')[0]
+      message: this hard topology spread cannot be satisfied on this cluster

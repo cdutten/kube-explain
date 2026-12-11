@@ -15,7 +15,7 @@ case "$arch" in
 esac
 
 if [[ -x "$BIN_DIR/kyverno" ]] && "$BIN_DIR/kyverno" version 2>/dev/null | grep -q "${VERSION#v}"; then
-  echo "kyverno $VERSION already installed"; exit 0
+  exit 0
 fi
 
 url="https://github.com/kyverno/kyverno/releases/download/${VERSION}/kyverno-cli_${VERSION}_${os}_${arch}.tar.gz"

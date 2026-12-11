@@ -33,6 +33,7 @@ up() {
     --wait --timeout 8m
 
   "$KUBECTL" create namespace "$EXCEPTION_NS" --dry-run=client -o yaml | "$KUBECTL" apply -f -
+  "$KUBECTL" apply -f "$ROOT/cluster/rbac-read-nodes.yaml"   # cluster-shape rules need to list Nodes
   "$KUBECTL" apply -R -f "$ROOT/policies/"
   "$KUBECTL" apply -f "$ROOT/exceptions/"
   "$KUBECTL" wait --for=jsonpath='{.status.conditionStatus.ready}'=true validatingpolicy --all --timeout=120s

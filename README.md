@@ -27,6 +27,19 @@ make check FILE=path/to/app.yaml    # check your own manifests
 make test                           # run the policy test suite
 ```
 
+### Cluster-shape rules offline
+
+These rules read your real nodes. In a cluster they list them live. Offline,
+save a snapshot (labels, taints and allocatable only) and pass it in:
+
+```bash
+make snapshot-nodes                                   # from the cluster kubectl points at
+make check FILE=app.yaml NODES=cluster/nodes.yaml
+```
+
+Without `NODES` they stay silent. In a real cluster Kyverno also needs read
+access to Nodes: apply [`cluster/rbac-read-nodes.yaml`](cluster/rbac-read-nodes.yaml).
+
 ### Trying it in a real cluster (optional)
 
 Needs Docker. Creates a 4-node [kind](https://kind.sigs.k8s.io) cluster (3 workers
@@ -34,9 +47,31 @@ labelled as zones), installs Kyverno 1.19.2 and applies everything here:
 
 ```bash
 make cluster-up     # ~2 min; installs kind/kubectl/helm into ./bin first
-make e2e            # 11 live checks: Deny, live replica lookup, exceptions, Pending demo
+make e2e            # 15 live checks: Deny, live lookups, exceptions, Pending demo, cluster-shape predictions
 make cluster-down
 ```
+
+### Reading the output
+
+`make check` groups issues by resource, sorts them by severity, wraps to your
+terminal and marks rules that would be **BLOCKED** at admission:
+
+```
+12 issues in 3 resources  ·  4 high, 6 medium, 2 low  ·  1 would be BLOCKED
+
+shop/Deployment/checkout   7 issues
+  HIGH   Containers must set CPU and memory requests  require-requests
+      What  a container is missing resources.requests.cpu and/or resources.requests.memory.
+      Why   REQUESTS (not limits) decide which node a Pod is scheduled on: ...
+      Fix   set requests to what the app needs under normal load, e.g. ...
+      Docs  https://kubernetes.io/docs/...
+```
+
+| Option | Effect |
+|---|---|
+| `make check FILE=x.yaml BRIEF=1` | one line per issue (what only) |
+| `RAW=1 scripts/check.sh x.yaml` | the Kyverno CLI's own output |
+| `NO_COLOR=1` / `FORCE_COLOR=1` | turn colour off / on when piped |
 
 ## Rules
 
@@ -53,6 +88,13 @@ make cluster-down
 | `liveness-not-equal-readiness` | Availability | Audit | Same check for liveness and readiness, causing restart loops |
 | `single-replica` | Availability | Audit | `replicas: 1`, so there is downtime on every drain |
 | `pdb-no-unkillable-pods` | Availability | **Deny** | PDB allows zero evictions (`maxUnavailable: 0`, `minAvailable: 100%`, or `minAvailable >= replicas`) |
+
+**Cluster shape** (needs node data, see below)
+
+| Policy | Action | Catches |
+|---|---|---|
+| `spread-feasible-for-cluster` | Audit | Hard topology spread that your actual nodes can't satisfy, e.g. "3 replicas but only 2 can be placed: zone-c's nodes are tainted", or fewer domains than `minDomains` |
+| `pod-fits-some-node` | Audit | Requests larger than every eligible node's *allocatable*, or a `nodeSelector`/taint that leaves no node, so the Pod is Pending forever (also names a big-enough node excluded by a taint) |
 
 Pod rules are auto-generated for Deployments, StatefulSets, DaemonSets, Jobs
 and CronJobs.
@@ -80,7 +122,7 @@ so teams cannot approve their own exceptions. Never set the namespace to `*`.
 ## Layout
 
 ```
-policies/<area>/*.yaml   ValidatingPolicies
+policies/<area>/*.yaml   ValidatingPolicies (topology-spread, resources, availability, cluster-shape)
 tests/<policy>/          kyverno-test.yaml + good/bad resources (+ mocked context)
 exceptions/              approved PolicyExceptions (deployed to the policy-exceptions namespace)
 cluster/                 kind config for the optional real-cluster test

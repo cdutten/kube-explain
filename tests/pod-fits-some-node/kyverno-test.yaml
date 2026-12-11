@@ -1,0 +1,26 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pod-fits-some-node
+policies:
+- ../../policies/cluster-shape/pod-fits-some-node.yaml
+resources:
+- resources.yaml
+context: context.yaml
+results:
+- isValidatingPolicy: true
+  policy: pod-fits-some-node
+  kind: Pod
+  resources:
+  - ok-small
+  - ok-big-with-toleration
+  result: pass
+- isValidatingPolicy: true
+  policy: pod-fits-some-node
+  kind: Pod
+  resources:
+  - bad-too-much-memory
+  - bad-too-much-cpu
+  - bad-big-no-toleration
+  - bad-selector-nobody
+  result: fail

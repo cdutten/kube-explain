@@ -5,12 +5,13 @@ KYVERNO := bin/kyverno
 install: ## Download the pinned Kyverno CLI into ./bin
 	@scripts/install-kyverno.sh
 
-test: install ## Run every policy test in tests/
+test: install ## Run every policy test in tests/ (+ message assertions)
 	@$(KYVERNO) test tests/
+	@scripts/test-messages.sh
 
-check: install ## Explain problems in a manifest: make check FILE=path.yaml
+check: install ## Explain problems in a manifest: make check FILE=path.yaml [NODES=cluster/nodes.yaml] [BRIEF=1]
 	@test -n "$(FILE)" || (echo "usage: make check FILE=path/to/manifest.yaml" && exit 1)
-	@scripts/check.sh $(FILE)
+	@NODES=$(NODES) BRIEF=$(BRIEF) scripts/check.sh $(FILE)
 
 demo: install ## Run the checks against a deliberately bad example
 	@scripts/check.sh examples/bad-deployment.yaml || true
@@ -28,3 +29,8 @@ cluster-down: ## Delete the kind cluster
 
 e2e: ## Run end-to-end checks against the live cluster
 	@scripts/e2e.sh
+
+.PHONY: snapshot-nodes
+
+snapshot-nodes: ## Save the current cluster's nodes to cluster/nodes.yaml for offline cluster-shape checks
+	@scripts/snapshot-nodes.sh

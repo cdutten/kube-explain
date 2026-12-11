@@ -1,0 +1,71 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-fits-some-node
+  annotations:
+    policies.kyverno.io/title: Pod requests must fit on at least one eligible node
+    policies.kyverno.io/category: Cluster Shape
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      A Pod whose summed container requests exceed the allocatable CPU or memory of
+      every node it may run on (nodeSelector, taints and tolerations) is Pending
+      forever, and cluster autoscalers cannot fix it unless a bigger node type
+      exists. Compares to allocatable, not capacity. Ignores other Pods' usage.
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: nodes
+      expression: >-
+        dyn(resource.List('v1', 'nodes', '').items).filter(n,
+          !('kube-explain/placeholder' in n.metadata.?labels.orValue({})))
+    - name: cpu
+      expression: >-
+        object.spec.containers.map(c, quantity(
+          c.?resources.?requests.?cpu.orValue(c.?resources.?limits.?cpu.orValue('0'))
+        ).asApproximateFloat()).sum()
+    - name: mem
+      expression: >-
+        object.spec.containers.map(c, quantity(
+          c.?resources.?requests.?memory.orValue(c.?resources.?limits.?memory.orValue('0'))
+        ).asApproximateFloat()).sum()
+    - name: selected
+      expression: >-
+        variables.nodes.filter(n, object.spec.?nodeSelector.orValue({}).all(k,
+          k in n.metadata.?labels.orValue({}) && n.metadata.labels[k] == object.spec.nodeSelector[k]))
+    - name: schedulable
+      expression: >-
+        variables.selected.filter(n,
+          n.spec.?taints.orValue([]).all(t,
+            !(t.effect in ['NoSchedule', 'NoExecute']) ||
+            object.spec.?tolerations.orValue([]).exists(tol,
+              (tol.?key.orValue('') == '' || tol.?key.orValue('') == t.key) &&
+              (tol.?operator.orValue('Equal') == 'Exists' || tol.?value.orValue('') == t.?value.orValue('')) &&
+              (tol.?effect.orValue('') == '' || tol.?effect.orValue('') == t.effect))))
+    - name: fits
+      expression: >-
+        variables.schedulable.filter(n,
+          quantity(n.status.allocatable.cpu).asApproximateFloat() >= variables.cpu &&
+          quantity(n.status.allocatable.memory).asApproximateFloat() >= variables.mem)
+    - name: bigButTainted
+      expression: >-
+        variables.selected.filter(n, !(n in variables.schedulable) &&
+          quantity(n.status.allocatable.cpu).asApproximateFloat() >= variables.cpu &&
+          quantity(n.status.allocatable.memory).asApproximateFloat() >= variables.mem).map(n, n.metadata.name)
+  validations:
+    - expression: size(variables.nodes) == 0 || size(variables.fits) > 0
+      messageExpression: >-
+        size(variables.selected) == 0
+          ? 'WHAT: no node has the labels in this Pod\'s nodeSelector | WHY: the Pod stays Pending forever, nothing in the cluster can run it | FIX: fix the nodeSelector or label a node | DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/'
+          : size(variables.schedulable) == 0
+          ? 'WHAT: all ' + string(size(variables.selected)) + ' node(s) matching the nodeSelector have taints this Pod does not tolerate | WHY: the Pod stays Pending forever | FIX: add a matching toleration, or remove the taint | DOCS: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/'
+          : 'WHAT: the Pod requests ' + string(variables.cpu) + ' CPU and ' + string(int(variables.mem / 1048576.0)) + 'Mi memory, but no eligible node has that much ALLOCATABLE (largest eligible: ' + string(variables.schedulable.map(n, quantity(n.status.allocatable.cpu).asApproximateFloat()).max()) + ' CPU, ' + string(int(variables.schedulable.map(n, quantity(n.status.allocatable.memory).asApproximateFloat()).max() / 1048576.0)) + 'Mi) | WHY: the scheduler only places a Pod where its requests fit; allocatable is smaller than node capacity (system and kubelet reserved), so the Pod stays Pending forever' + (size(variables.bigButTainted) > 0 ? ' | NOTE: ' + variables.bigButTainted.join(', ') + ' is big enough but has a taint this Pod does not tolerate (add a toleration if the Pod may run there)' : '') + ' | FIX: lower the requests, or add a larger node type to the pool | DOCS: https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/'
+      message: no eligible node can fit this Pod

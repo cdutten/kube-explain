@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ok-small
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '1'
+        memory: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ok-big-with-toleration
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '12'
+        memory: 32Gi
+  tolerations:
+  - key: dedicated
+    operator: Exists
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-too-much-memory
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '1'
+        memory: 128Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-too-much-cpu
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '20'
+  tolerations:
+  - key: dedicated
+    operator: Exists
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-big-no-toleration
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '12'
+        memory: 32Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-selector-nobody
+  labels:
+    app: web
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    resources:
+      requests:
+        cpu: '1'
+  nodeSelector:
+    topology.kubernetes.io/zone: zone-d

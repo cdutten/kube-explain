@@ -1,0 +1,29 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: spread-feasible-for-cluster
+policies:
+- ../../policies/cluster-shape/spread-feasible-for-cluster.yaml
+resources:
+- resources.yaml
+context: context.yaml
+results:
+- isValidatingPolicy: true
+  policy: spread-feasible-for-cluster
+  kind: Deployment
+  resources:
+  - ok-anyway
+  - ok-two-replicas
+  - ok-tolerates-taint
+  - ok-selector-one-zone
+  - ok-mindomains-met
+  result: pass
+- isValidatingPolicy: true
+  policy: spread-feasible-for-cluster
+  kind: Deployment
+  resources:
+  - bad-three-replicas
+  - bad-mindomains
+  - bad-too-big
+  - bad-missing-label
+  result: fail

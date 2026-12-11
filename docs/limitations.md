@@ -37,7 +37,7 @@ Surprises found while doing it:
 Notes collected while building the first sketch. Each item is a candidate
 requirement for a custom tool (or a reason to stay with Kyverno).
 
-## 1. Cluster shape is invisible offline (not attempted yet)
+## 1. Cluster shape (prototyped: `policies/cluster-shape/`)
 
 The most valuable warnings depend on the cluster, not on the manifest:
 
@@ -51,7 +51,29 @@ Offline, nodes would have to come from a mocked Context file that someone keeps
 in sync with the real node pools. Even with the data available, simulating
 spread skew, `minDomains`, `nodeAffinityPolicy` and allocatable math in CEL is
 unpleasant to write and to test.
-**Custom-tool candidate:** take a cluster snapshot (or a small "cluster shape"
+**Prototype result:** it IS doable in Kyverno for the common cases, and the
+live check matched the scheduler (3 replicas, zone-c tainted: the policy said
+"can only place 2", the scheduler ran 2 and left 1 Pending). What it costs:
+
+- `spread-feasible-for-cluster` and `pod-fits-some-node` are ~100 lines of CEL
+  each (domain counting, taint/toleration matching, quantity math). Hard to
+  read, review and extend compared with Go scheduler code.
+- CEL quirks hit: `resource.List(...).items` is `any` (needs `dyn()`); map
+  literals need `dyn()` values; manifest numbers arrive as doubles offline (needs
+  `int()`); `string(list)` does not exist (use `join`).
+- Kyverno cannot read Nodes by default: add `cluster/rbac-read-nodes.yaml`, or
+  the rules error with "nodes is forbidden".
+- Dynamic messages must be one line, so cluster-aware messages are single-line
+  `A | B | C`. `kyverno test` does not check message text, so
+  `scripts/test-messages.sh` greps the rendered output (it caught a real bug).
+- Offline needs a node snapshot (`make snapshot-nodes`) that goes stale.
+- **Not modelled** (the simplifications): current usage by other Pods (a node
+  can be full yet count as "usable"), `nodeAffinity`/`nodeAffinityPolicy`/
+  `nodeTaintsPolicy`, `matchLabelKeys`, multiple constraints interacting, Pod
+  (anti-)affinity, init containers, ephemeral resources, PVC zone binding,
+  autoscalers that would add nodes, DaemonSet overhead.
+
+**Custom-tool candidate (still open):** take a cluster snapshot (or a small "cluster shape"
 YAML) and reuse the real scheduler plugins (or kube-scheduler-simulator) to
 answer "where would these Pods go, and which would stay Pending?".
 

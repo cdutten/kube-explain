@@ -4,6 +4,7 @@
 # resource.List lookups, the exception flow, audit-only behaviour, and that
 # DoNotSchedule really leaves Pods Pending.
 set -uo pipefail
+shopt -s lastpipe   # so pass/fail counters set in `... | expect` are not lost in a subshell
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export KUBECONFIG="$ROOT/cluster/kubeconfig"
@@ -17,8 +18,8 @@ fail() { echo "  FAIL  $1"; fails=$((fails + 1)); }
 
 cleanup() {
   "$K" taint node kube-explain-worker3 e2e=full:NoSchedule- >/dev/null 2>&1
-  "$K" delete namespace "$NS" --wait=false >/dev/null 2>&1
-  "$K" delete policyexception -n policy-exceptions e2e-legacy-db >/dev/null 2>&1
+  "$K" delete namespace "$NS" --ignore-not-found --wait --timeout=180s >/dev/null 2>&1
+  "$K" delete policyexceptions.policies.kyverno.io -n policy-exceptions e2e-legacy-db >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -51,7 +52,9 @@ spec:
 EOF
 }
 
-"$K" create namespace "$NS" >/dev/null 2>&1 || true
+# start from a clean slate: a previous run may still be terminating its namespace
+"$K" delete namespace "$NS" --ignore-not-found --wait --timeout=180s >/dev/null 2>&1
+"$K" create namespace "$NS" >/dev/null || { echo "cannot create namespace $NS" >&2; exit 1; }
 
 echo "== live workloads (state for the PDB replica lookup)"
 cat <<EOF | "$K" apply -f - >/dev/null
@@ -100,7 +103,7 @@ EOF
 }
 exc "$NS" | "$K" apply -f - >/dev/null 2>&1; sleep 5
 pdb approved-db 'minAvailable: 1' db | expect denied "exception in a team namespace is ignored"
-"$K" delete policyexception -n "$NS" e2e-legacy-db >/dev/null 2>&1
+"$K" delete policyexceptions.policies.kyverno.io -n "$NS" e2e-legacy-db >/dev/null 2>&1
 exc policy-exceptions | "$K" apply -f - >/dev/null; sleep 5
 pdb approved-db 'minAvailable: 1' db | expect admitted "exception in central namespace honored"
 pdb other-db 'minAvailable: 1' db | expect denied "exception does not cover other PDBs"
@@ -120,6 +123,40 @@ done
 pending_hard=$("$K" get pods -n "$NS" -l app=hard --no-headers | grep -c Pending)
 [[ $running_soft -eq 3 ]] && pass "ScheduleAnyway: 3/3 Running" || fail "ScheduleAnyway: only $running_soft Running"
 [[ $pending_hard -ge 1 ]] && pass "DoNotSchedule: $pending_hard Pod(s) stuck Pending" || fail "DoNotSchedule: nothing Pending"
+
+echo "== cluster-shape rules predict that (live Node data)"
+# Pod that can never fit any node
+cat <<EOF | "$K" apply -f - >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: huge, namespace: $NS}
+spec:
+  containers: [{name: c, image: $IMG, resources: {requests: {memory: 500Gi}}}]
+EOF
+report_has() { # <scope-kind> <scope-name-prefix> <policy> <substring>
+  for _ in $(seq 40); do
+    if "$K" get polr -n "$NS" -o json 2>/dev/null | python3 -c "
+import json, sys
+kind, name, policy, sub = sys.argv[1:]
+for r in json.load(sys.stdin)['items']:
+    sc = r.get('scope', {})
+    if sc.get('kind') == kind and sc.get('name', '').startswith(name):
+        for x in r.get('results', []):
+            if x['policy'] == policy and x['result'] == 'fail' and sub in x.get('message', ''): sys.exit(0)
+sys.exit(1)" "$@"; then return 0; fi
+    sleep 3
+  done
+  return 1
+}
+report_has Deployment hard spread-feasible-for-cluster "can only place 2 of them" \
+  && pass "predicted: 3 replicas, only 2 can be placed (scheduler left $pending_hard Pending)" \
+  || fail "spread-feasible-for-cluster did not report 'can only place 2'"
+[[ $("$K" get pods -n "$NS" -l app=hard --no-headers | grep -c Running) -eq 2 ]] \
+  && pass "prediction matches reality: exactly 2 hard Pods Running" || fail "reality differs from prediction"
+report_has Pod huge pod-fits-some-node "no eligible node has that much ALLOCATABLE" \
+  && pass "predicted: 500Gi Pod fits no node" || fail "pod-fits-some-node did not report the huge Pod"
+[[ $("$K" get pod huge -n "$NS" --no-headers | awk '{print $3}') == Pending ]] \
+  && pass "prediction matches reality: huge Pod is Pending" || fail "huge Pod is not Pending"
 
 echo; (( fails == 0 )) && echo "e2e OK" || echo "e2e FAILED ($fails)"
 exit $(( fails > 0 ))
